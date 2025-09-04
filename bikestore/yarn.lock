@@ -3679,6 +3679,30 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@nicogorga/medusa-payment-mercadopago@npm:^0.2.5":
+  version: 0.2.5
+  resolution: "@nicogorga/medusa-payment-mercadopago@npm:0.2.5"
+  dependencies:
+    mercadopago: ^2.3.0
+  peerDependencies:
+    "@medusajs/admin-sdk": 2.7.0
+    "@medusajs/cli": 2.7.0
+    "@medusajs/framework": 2.7.0
+    "@medusajs/icons": 2.7.0
+    "@medusajs/medusa": 2.7.0
+    "@medusajs/test-utils": 2.7.0
+    "@medusajs/ui": 4.0.3
+    "@mikro-orm/cli": 6.4.3
+    "@mikro-orm/core": 6.4.3
+    "@mikro-orm/knex": 6.4.3
+    "@mikro-orm/migrations": 6.4.3
+    "@mikro-orm/postgresql": 6.4.3
+    awilix: ^8.0.1
+    pg: ^8.13.0
+  checksum: 8bb07cc60b0fd0ed0092a537a3757467687bc149d9fe1ceba25775d4be6ab9435c86b7eda535876347ddb203ed682b53a5564503580a562e6dbb736053186ef2
+  languageName: node
+  linkType: hard
+
 "@nodelib/fs.scandir@npm:2.1.5":
   version: 2.1.5
   resolution: "@nodelib/fs.scandir@npm:2.1.5"
@@ -8674,6 +8698,7 @@ __metadata:
     "@mikro-orm/knex": 6.4.3
     "@mikro-orm/migrations": 6.4.3
     "@mikro-orm/postgresql": 6.4.3
+    "@nicogorga/medusa-payment-mercadopago": ^0.2.5
     "@swc/core": 1.5.7
     "@swc/jest": ^0.2.36
     "@types/jest": ^29.5.13
@@ -12456,6 +12481,16 @@ __metadata:
   version: 0.3.0
   resolution: "media-typer@npm:0.3.0"
   checksum: af1b38516c28ec95d6b0826f6c8f276c58aec391f76be42aa07646b4e39d317723e869700933ca6995b056db4b09a78c92d5440dc23657e6764be5d28874bba1
+  languageName: node
+  linkType: hard
+
+"mercadopago@npm:^2.3.0":
+  version: 2.8.0
+  resolution: "mercadopago@npm:2.8.0"
+  dependencies:
+    node-fetch: ^2.7.0
+    uuid: ^9.0.0
+  checksum: a319262b961bd07646ad4ff172921ff9d10392f98025eb2912d494a816170e9d89bfafb0ef7ca2d0b75768e1bd5e75abae56b453e271d27c6acc0e21715ca6e6
   languageName: node
   linkType: hard
 
