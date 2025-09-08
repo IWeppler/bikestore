@@ -24,844 +24,336 @@ export default async function seedDemoData({ container }: ExecArgs) {
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER);
   const link = container.resolve(ContainerRegistrationKeys.LINK);
   const query = container.resolve(ContainerRegistrationKeys.QUERY);
-  const fulfillmentModuleService = container.resolve(Modules.FULFILLMENT);
+  // const fulfillmentModuleService = container.resolve(Modules.FULFILLMENT);
   const salesChannelModuleService = container.resolve(Modules.SALES_CHANNEL);
   const storeModuleService = container.resolve(Modules.STORE);
 
-  const countries = ["gb", "de", "dk", "se", "fr", "es", "it"];
+  // --- 1. CONFIGURACIÓN DE PAÍSES Y MONEDAS ---
+  const europeanCountries = ["gb", "de", "dk", "se", "fr", "es", "it"]
+  const northAmericanCountries = ["us", "ca"]
+  // Ampliamos a otros países de LATAM para el ejemplo
+  const latamCountries = ["ar", "br", "cl", "co", "mx", "pe"]
 
-  logger.info("Seeding store data...");
-  const [store] = await storeModuleService.listStores();
-  let defaultSalesChannel = await salesChannelModuleService.listSalesChannels({
-    name: "Default Sales Channel",
-  });
-
-  if (!defaultSalesChannel.length) {
-    // create the default sales channel
-    const { result: salesChannelResult } = await createSalesChannelsWorkflow(
-      container
-    ).run({
-      input: {
-        salesChannelsData: [
-          {
-            name: "Default Sales Channel",
-          },
-        ],
-      },
-    });
-    defaultSalesChannel = salesChannelResult;
-  }
+  logger.info("Configurando la tienda y monedas...")
+  const [store] = await container.resolve(Modules.STORE).listStores()
 
   await updateStoresWorkflow(container).run({
     input: {
       selector: { id: store.id },
       update: {
         supported_currencies: [
-          {
-            currency_code: "eur",
-            is_default: true,
-          },
-          {
-            currency_code: "usd",
-          },
+          { currency_code: "ars", is_default: true },
+          { currency_code: "eur", is_default: false },
+          { currency_code: "usd", is_default: false },
         ],
-        default_sales_channel_id: defaultSalesChannel[0].id,
       },
     },
-  });
-  logger.info("Seeding region data...");
-  const { result: regionResult } = await createRegionsWorkflow(container).run({
-    input: {
-      regions: [
-        {
-          name: "Europe",
-          currency_code: "eur",
-          countries,
-          payment_providers: ["pp_system_default"],
-        },
-        {
-          name: "ARG",
-          currency_code: "ars",
-          countries: ["ar"],
-        },
-      ],
-    },
-  });
-  const region = regionResult[0];
-  logger.info("Finished seeding regions.");
+  })
+  logger.info("Monedas ARS, EUR, y USD configuradas.")
 
-  logger.info("Seeding tax regions...");
-  await createTaxRegionsWorkflow(container).run({
-    input: countries.map((country_code) => ({
-      country_code,
-      provider_id: "tp_system",
-    })),
-  });
-  logger.info("Finished seeding tax regions.");
-
-  logger.info("Seeding stock location data...");
-  const { result: stockLocationResult } = await createStockLocationsWorkflow(
+  // --- 2. CREACIÓN DE CANALES DE VENTA ---
+  logger.info("Creando canales de venta...")
+  const { result: salesChannelsResult } = await createSalesChannelsWorkflow(
     container
   ).run({
     input: {
-      locations: [
+      salesChannelsData: [
+        { name: "Latinoamérica" },
+        { name: "Norteamérica" },
+        { name: "Europa" },
+      ],
+    },
+  })
+  const [
+    latamSalesChannel,
+    northAmericaSalesChannel,
+    europeSalesChannel,
+  ] = salesChannelsResult
+  logger.info("Canales de venta creados.")
+
+  // --- 3. CREACIÓN DE REGIONES ---
+  logger.info("Creando regiones...")
+  await createRegionsWorkflow(container).run({
+    input: {
+      regions: [
         {
-          name: "European Warehouse",
-          address: {
-            city: "Copenhagen",
-            country_code: "DK",
-            address_1: "",
-          },
+          name: "Latinoamérica",
+          currency_code: "ars",
+          countries: latamCountries,
+          payment_providers: ["manual_manual"], // Reemplazar con "mercadopago"
+        },
+        {
+          name: "Norteamérica",
+          currency_code: "usd",
+          countries: northAmericanCountries,
+          payment_providers: ["manual_manual"], // Reemplazar con "stripe"
+        },
+        {
+          name: "Europa",
+          currency_code: "eur",
+          countries: europeanCountries,
+          payment_providers: ["manual_manual"], // Reemplazar con "stripe"
         },
       ],
     },
-  });
-  const stockLocation = stockLocationResult[0];
+  })
+  logger.info("Regiones creadas.")
 
-  await link.create({
-    [Modules.STOCK_LOCATION]: {
-      stock_location_id: stockLocation.id,
-    },
-    [Modules.FULFILLMENT]: {
-      fulfillment_provider_id: "manual_manual",
-    },
-  });
-
-  logger.info("Seeding fulfillment data...");
-  const shippingProfiles = await fulfillmentModuleService.listShippingProfiles({
-    type: "default",
-  });
-  let shippingProfile = shippingProfiles.length ? shippingProfiles[0] : null;
-
-  if (!shippingProfile) {
-    const { result: shippingProfileResult } =
-      await createShippingProfilesWorkflow(container).run({
-        input: {
-          data: [
-            {
-              name: "Default Shipping Profile",
-              type: "default",
+// --- 4. CREACIÓN DE UBICACIONES DE STOCK ---
+  logger.info("Creando ubicaciones de stock...")
+  const { result: stockLocationsResult } =
+    await createStockLocationsWorkflow(container).run({
+      input: {
+        locations: [
+          {
+            name: "Depósito Principal (Argentina)",
+            address: {
+              city: "Tostado",
+              country_code: "ar",
+              province: "Santa Fe",
+              postal_code: "3060",
+              address_1: "Calle Falsa 123",
             },
-          ],
-        },
-      });
-    shippingProfile = shippingProfileResult[0];
-  }
-
-  const fulfillmentSet = await fulfillmentModuleService.createFulfillmentSets({
-    name: "European Warehouse delivery",
-    type: "shipping",
-    service_zones: [
-      {
-        name: "Europe",
-        geo_zones: [
-          {
-            country_code: "gb",
-            type: "country",
           },
-          {
-            country_code: "de",
-            type: "country",
-          },
-          {
-            country_code: "dk",
-            type: "country",
-          },
-          {
-            country_code: "se",
-            type: "country",
-          },
-          {
-            country_code: "fr",
-            type: "country",
-          },
-          {
-            country_code: "es",
-            type: "country",
-          },
-          {
-            country_code: "it",
-            type: "country",
-          },
-          {
-            country_code: 'arg',
-            type: 'country',
-          }
         ],
       },
-    ],
-  });
+    })
+  const [argentinaStockLocation] = stockLocationsResult
 
-  await link.create({
-    [Modules.STOCK_LOCATION]: {
-      stock_location_id: stockLocation.id,
+  // --- 5. ASOCIAR CANALES DE VENTA A UBICACIONES DE STOCK ---
+  await linkSalesChannelsToStockLocationWorkflow(container).run({
+    input: {
+      id: argentinaStockLocation.id,
+      add: [
+        latamSalesChannel.id,
+        northAmericaSalesChannel.id,
+        europeSalesChannel.id,
+      ],
     },
-    [Modules.FULFILLMENT]: {
-      fulfillment_set_id: fulfillmentSet.id,
-    },
-  });
+  })
+  logger.info("Canales de venta asociados al stock.")
+
+  // --- 6. CREACIÓN DE PERFILES Y OPCIONES DE ENVÍO ---
+  logger.info("Creando perfiles y opciones de envío...")
+  const fulfillmentModuleService = container.resolve(Modules.FULFILLMENT)
+
+  const { result: shippingProfileResult } =
+    await createShippingProfilesWorkflow(container).run({
+      input: { data: [{ name: "Productos Físicos", type: "default" }] },
+    })
+  const [shippingProfile] = shippingProfileResult
+
+  const [fulfillmentSetArgentina] =
+    await fulfillmentModuleService.createFulfillmentSets([
+      {
+        name: "Envío Nacional (LATAM)",
+        type: "shipping",
+        service_zones: [
+          {
+            name: "Latinoamérica",
+            geo_zones: latamCountries.map((c) => ({
+              type: "country",
+              country_code: c,
+              name: c.toUpperCase(), 
+            })),
+          },
+        ],
+      },
+    ])
 
   await createShippingOptionsWorkflow(container).run({
     input: [
       {
-        name: "Standard Shipping",
+        name: "Envío Estándar",
         price_type: "flat",
-        provider_id: "manual_manual",
-        service_zone_id: fulfillmentSet.service_zones[0].id,
+        service_zone_id: fulfillmentSetArgentina.service_zones[0].id,
         shipping_profile_id: shippingProfile.id,
-        type: {
-          label: "Standard",
-          description: "Ship in 2-3 days.",
-          code: "standard",
-        },
-        prices: [
-          {
-            currency_code: "usd",
-            amount: 10,
-          },
-          {
-            currency_code: "eur",
-            amount: 10,
-          },
-          {
-            region_id: region.id,
-            amount: 10,
-          },
-        ],
-        rules: [
-          {
-            attribute: "enabled_in_store",
-            value: "true",
-            operator: "eq",
-          },
-          {
-            attribute: "is_return",
-            value: "false",
-            operator: "eq",
-          },
-        ],
-      },
-      {
-        name: "Express Shipping",
-        price_type: "flat",
         provider_id: "manual_manual",
-        service_zone_id: fulfillmentSet.service_zones[0].id,
-        shipping_profile_id: shippingProfile.id,
         type: {
-          label: "Express",
-          description: "Ship in 24 hours.",
-          code: "express",
+          label: "Estándar",
+          description: "Entrega en 3-5 días hábiles.",
+          code: "standard-ar",
         },
-        prices: [
-          {
-            currency_code: "usd",
-            amount: 10,
-          },
-          {
-            currency_code: "eur",
-            amount: 10,
-          },
-          {
-            region_id: region.id,
-            amount: 10,
-          },
-        ],
-        rules: [
-          {
-            attribute: "enabled_in_store",
-            value: "true",
-            operator: "eq",
-          },
-          {
-            attribute: "is_return",
-            value: "false",
-            operator: "eq",
-          },
-        ],
+        prices: [{ currency_code: "ars", amount: 150000 }], // $1,500 ARS
+        rules: [],
       },
     ],
-  });
-  logger.info("Finished seeding fulfillment data.");
+  })
 
-  await linkSalesChannelsToStockLocationWorkflow(container).run({
-    input: {
-      id: stockLocation.id,
-      add: [defaultSalesChannel[0].id],
-    },
-  });
-  logger.info("Finished seeding stock location data.");
+const [fulfillmentSetInternational] =
+    await fulfillmentModuleService.createFulfillmentSets([
+      {
+        name: "Envío Internacional",
+        type: "shipping",
+        service_zones: [
+          {
+            name: "Internacional",
+            geo_zones: [
+              ...europeanCountries.map((c) => ({
+                type: "country" as const,
+                country_code: c,
+              })),
+              ...northAmericanCountries.map((c) => ({
+                type: "country" as const,
+                country_code: c,
+              })),
+            ],
+          },
+        ],
+      },
+    ])
 
-  logger.info("Seeding publishable API key data...");
-  const { result: publishableApiKeyResult } = await createApiKeysWorkflow(
-    container
-  ).run({
-    input: {
-      api_keys: [
-        {
-          title: "Webshop",
-          type: "publishable",
-          created_by: "",
+  await createShippingOptionsWorkflow(container).run({
+    input: [
+      {
+        name: "Standard International",
+        price_type: "flat",
+        service_zone_id: fulfillmentSetInternational.service_zones[0].id,
+        shipping_profile_id: shippingProfile.id,
+        provider_id: "manual_manual",
+        type: {
+          label: "Standard",
+          description: "5-10 business days.",
+          code: "standard-intl",
         },
-      ],
+        prices: [
+          { currency_code: "usd", amount: 2000 }, // $20.00 USD
+          { currency_code: "eur", amount: 1800 }, // €18.00 EUR
+        ],
+        rules: [],
+      },
+    ],
+  })
+  logger.info("Opciones de envío creadas exitosamente.")
+
+// --- 7. CREACIÓN DE CLAVE DE API PUBLICABLE ---
+  logger.info("Seeding publishable API key data...")
+  const { result: pubKeyResult } = await createApiKeysWorkflow(container).run({
+    input: {
+      api_keys: [{ title: "Storefront", type: "publishable", created_by: "seed-script" }],
     },
-  });
-  const publishableApiKey = publishableApiKeyResult[0];
+  })
+  const pubKey = pubKeyResult[0]
 
   await linkSalesChannelsToApiKeyWorkflow(container).run({
     input: {
-      id: publishableApiKey.id,
-      add: [defaultSalesChannel[0].id],
+      id: pubKey.id,
+      add: [
+        latamSalesChannel.id,
+        northAmericaSalesChannel.id,
+        europeSalesChannel.id,
+      ],
     },
-  });
-  logger.info("Finished seeding publishable API key data.");
+  })
+  logger.info("Clave de API creada y asociada a canales de venta.")
 
-  logger.info("Seeding product data...");
 
+
+
+// --- 8. CREACIÓN DE PRODUCTOS ---
+  logger.info("Seeding product data...")
   const { result: categoryResult } = await createProductCategoriesWorkflow(
     container
   ).run({
     input: {
       product_categories: [
-        {
-          name: "Shirts",
-          is_active: true,
-        },
-        {
-          name: "Sweatshirts",
-          is_active: true,
-        },
-        {
-          name: "Pants",
-          is_active: true,
-        },
-        {
-          name: "Merch",
-          is_active: true,
-        },
+        { name: "Bicicletas", is_active: true },
+        { name: "Accesorios", is_active: true },
       ],
     },
-  });
+  })
 
   await createProductsWorkflow(container).run({
     input: {
       products: [
         {
-          title: "Medusa T-Shirt",
-          category_ids: [
-            categoryResult.find((cat) => cat.name === "Shirts")!.id,
-          ],
-          description:
-            "Reimagine the feeling of a classic T-shirt. With our cotton T-shirts, everyday essentials no longer have to be ordinary.",
-          handle: "t-shirt",
-          weight: 400,
+          title: "Bicicleta de Montaña Pro",
+          category_ids: [categoryResult.find((c) => c.name === "Bicicletas")!.id],
+          description: "Una bicicleta robusta para cualquier terreno.",
+          handle: "bici-montana-pro",
           status: ProductStatus.PUBLISHED,
           shipping_profile_id: shippingProfile.id,
-          images: [
-            {
-              url: "https://medusa-public-images.s3.eu-west-1.amazonaws.com/tee-black-front.png",
-            },
-            {
-              url: "https://medusa-public-images.s3.eu-west-1.amazonaws.com/tee-black-back.png",
-            },
-            {
-              url: "https://medusa-public-images.s3.eu-west-1.amazonaws.com/tee-white-front.png",
-            },
-            {
-              url: "https://medusa-public-images.s3.eu-west-1.amazonaws.com/tee-white-back.png",
-            },
-          ],
-          options: [
-            {
-              title: "Size",
-              values: ["S", "M", "L", "XL"],
-            },
-            {
-              title: "Color",
-              values: ["Black", "White"],
-            },
-          ],
+          images: [{ url: "https://medusa-public-images.s3.eu-west-1.amazonaws.com/sweatshirt-vintage-front.png" }], // URL de imagen de ejemplo
+          options: [{ title: "Tamaño", values: ["M", "L"] }],
           variants: [
-            {
-              title: "S / Black",
-              sku: "SHIRT-S-BLACK",
-              options: {
-                Size: "S",
-                Color: "Black",
-              },
-              prices: [
-                {
-                  amount: 10,
-                  currency_code: "eur",
-                },
-                {
-                  amount: 15,
-                  currency_code: "usd",
-                },
-              ],
-            },
-            {
-              title: "S / White",
-              sku: "SHIRT-S-WHITE",
-              options: {
-                Size: "S",
-                Color: "White",
-              },
-              prices: [
-                {
-                  amount: 10,
-                  currency_code: "eur",
-                },
-                {
-                  amount: 15,
-                  currency_code: "usd",
-                },
-              ],
-            },
-            {
-              title: "M / Black",
-              sku: "SHIRT-M-BLACK",
-              options: {
-                Size: "M",
-                Color: "Black",
-              },
-              prices: [
-                {
-                  amount: 10,
-                  currency_code: "eur",
-                },
-                {
-                  amount: 15,
-                  currency_code: "usd",
-                },
-              ],
-            },
-            {
-              title: "M / White",
-              sku: "SHIRT-M-WHITE",
-              options: {
-                Size: "M",
-                Color: "White",
-              },
-              prices: [
-                {
-                  amount: 10,
-                  currency_code: "eur",
-                },
-                {
-                  amount: 15,
-                  currency_code: "usd",
-                },
-              ],
-            },
-            {
-              title: "L / Black",
-              sku: "SHIRT-L-BLACK",
-              options: {
-                Size: "L",
-                Color: "Black",
-              },
-              prices: [
-                {
-                  amount: 10,
-                  currency_code: "eur",
-                },
-                {
-                  amount: 15,
-                  currency_code: "usd",
-                },
-              ],
-            },
-            {
-              title: "L / White",
-              sku: "SHIRT-L-WHITE",
-              options: {
-                Size: "L",
-                Color: "White",
-              },
-              prices: [
-                {
-                  amount: 10,
-                  currency_code: "eur",
-                },
-                {
-                  amount: 15,
-                  currency_code: "usd",
-                },
-              ],
-            },
-            {
-              title: "XL / Black",
-              sku: "SHIRT-XL-BLACK",
-              options: {
-                Size: "XL",
-                Color: "Black",
-              },
-              prices: [
-                {
-                  amount: 10,
-                  currency_code: "eur",
-                },
-                {
-                  amount: 15,
-                  currency_code: "usd",
-                },
-              ],
-            },
-            {
-              title: "XL / White",
-              sku: "SHIRT-XL-WHITE",
-              options: {
-                Size: "XL",
-                Color: "White",
-              },
-              prices: [
-                {
-                  amount: 10,
-                  currency_code: "eur",
-                },
-                {
-                  amount: 15,
-                  currency_code: "usd",
-                },
-              ],
-            },
-          ],
-          sales_channels: [
-            {
-              id: defaultSalesChannel[0].id,
-            },
-          ],
-        },
-        {
-          title: "Medusa Sweatshirt",
-          category_ids: [
-            categoryResult.find((cat) => cat.name === "Sweatshirts")!.id,
-          ],
-          description:
-            "Reimagine the feeling of a classic sweatshirt. With our cotton sweatshirt, everyday essentials no longer have to be ordinary.",
-          handle: "sweatshirt",
-          weight: 400,
-          status: ProductStatus.PUBLISHED,
-          shipping_profile_id: shippingProfile.id,
-          images: [
-            {
-              url: "https://medusa-public-images.s3.eu-west-1.amazonaws.com/sweatshirt-vintage-front.png",
-            },
-            {
-              url: "https://medusa-public-images.s3.eu-west-1.amazonaws.com/sweatshirt-vintage-back.png",
-            },
-          ],
-          options: [
-            {
-              title: "Size",
-              values: ["S", "M", "L", "XL"],
-            },
-          ],
-          variants: [
-            {
-              title: "S",
-              sku: "SWEATSHIRT-S",
-              options: {
-                Size: "S",
-              },
-              prices: [
-                {
-                  amount: 10,
-                  currency_code: "eur",
-                },
-                {
-                  amount: 15,
-                  currency_code: "usd",
-                },
-              ],
-            },
             {
               title: "M",
-              sku: "SWEATSHIRT-M",
-              options: {
-                Size: "M",
-              },
+              sku: "BICI-PRO-M",
+              options: { Tamaño: "M" },
               prices: [
-                {
-                  amount: 10,
-                  currency_code: "eur",
-                },
-                {
-                  amount: 15,
-                  currency_code: "usd",
-                },
+                { currency_code: "ars", amount: 85000000 }, // $850,000 ARS
+                { currency_code: "usd", amount: 95000 },   // $950 USD
+                { currency_code: "eur", amount: 88000 },   // €880 EUR
               ],
             },
             {
               title: "L",
-              sku: "SWEATSHIRT-L",
-              options: {
-                Size: "L",
-              },
+              sku: "BICI-PRO-L",
+              options: { Tamaño: "L" },
               prices: [
-                {
-                  amount: 10,
-                  currency_code: "eur",
-                },
-                {
-                  amount: 15,
-                  currency_code: "usd",
-                },
-              ],
-            },
-            {
-              title: "XL",
-              sku: "SWEATSHIRT-XL",
-              options: {
-                Size: "XL",
-              },
-              prices: [
-                {
-                  amount: 10,
-                  currency_code: "eur",
-                },
-                {
-                  amount: 15,
-                  currency_code: "usd",
-                },
+                { currency_code: "ars", amount: 85000000 },
+                { currency_code: "usd", amount: 95000 },
+                { currency_code: "eur", amount: 88000 },
               ],
             },
           ],
-          sales_channels: [
-            {
-              id: defaultSalesChannel[0].id,
-            },
-          ],
+          sales_channels: [{ id: latamSalesChannel.id }, { id: northAmericaSalesChannel.id }, { id: europeSalesChannel.id }],
         },
         {
-          title: "Medusa Sweatpants",
-          category_ids: [
-            categoryResult.find((cat) => cat.name === "Pants")!.id,
-          ],
-          description:
-            "Reimagine the feeling of classic sweatpants. With our cotton sweatpants, everyday essentials no longer have to be ordinary.",
-          handle: "sweatpants",
-          weight: 400,
-          status: ProductStatus.PUBLISHED,
-          shipping_profile_id: shippingProfile.id,
-          images: [
-            {
-              url: "https://medusa-public-images.s3.eu-west-1.amazonaws.com/sweatpants-gray-front.png",
-            },
-            {
-              url: "https://medusa-public-images.s3.eu-west-1.amazonaws.com/sweatpants-gray-back.png",
-            },
-          ],
-          options: [
-            {
-              title: "Size",
-              values: ["S", "M", "L", "XL"],
-            },
-          ],
-          variants: [
-            {
-              title: "S",
-              sku: "SWEATPANTS-S",
-              options: {
-                Size: "S",
+            title: "Casco de Ciclismo",
+            category_ids: [categoryResult.find((c) => c.name === "Accesorios")!.id],
+            description: "Casco ligero y seguro para tus aventuras.",
+            handle: "casco-ciclismo",
+            status: ProductStatus.PUBLISHED,
+            shipping_profile_id: shippingProfile.id,
+            images: [{ url: "https://medusa-public-images.s3.eu-west-1.amazonaws.com/tee-black-front.png" }], // URL de imagen de ejemplo
+            options: [{ title: "Color", values: ["Negro", "Blanco"] }],
+            variants: [
+              {
+                title: "Negro",
+                sku: "CASCO-BLK",
+                options: { Color: "Negro" },
+                prices: [
+                  { currency_code: "ars", amount: 7500000 }, // $75,000 ARS
+                  { currency_code: "usd", amount: 8000 },   // $80 USD
+                  { currency_code: "eur", amount: 7500 },   // €75 EUR
+                ],
               },
-              prices: [
-                {
-                  amount: 10,
-                  currency_code: "eur",
-                },
-                {
-                  amount: 15,
-                  currency_code: "usd",
-                },
-              ],
-            },
-            {
-              title: "M",
-              sku: "SWEATPANTS-M",
-              options: {
-                Size: "M",
+              {
+                title: "Blanco",
+                sku: "CASCO-WHT",
+                options: { Color: "Blanco" },
+                prices: [
+                    { currency_code: "ars", amount: 7500000 },
+                    { currency_code: "usd", amount: 8000 },
+                    { currency_code: "eur", amount: 7500 },
+                ],
               },
-              prices: [
-                {
-                  amount: 10,
-                  currency_code: "eur",
-                },
-                {
-                  amount: 15,
-                  currency_code: "usd",
-                },
-              ],
-            },
-            {
-              title: "L",
-              sku: "SWEATPANTS-L",
-              options: {
-                Size: "L",
-              },
-              prices: [
-                {
-                  amount: 10,
-                  currency_code: "eur",
-                },
-                {
-                  amount: 15,
-                  currency_code: "usd",
-                },
-              ],
-            },
-            {
-              title: "XL",
-              sku: "SWEATPANTS-XL",
-              options: {
-                Size: "XL",
-              },
-              prices: [
-                {
-                  amount: 10,
-                  currency_code: "eur",
-                },
-                {
-                  amount: 15,
-                  currency_code: "usd",
-                },
-              ],
-            },
-          ],
-          sales_channels: [
-            {
-              id: defaultSalesChannel[0].id,
-            },
-          ],
-        },
-        {
-          title: "Medusa Shorts",
-          category_ids: [
-            categoryResult.find((cat) => cat.name === "Merch")!.id,
-          ],
-          description:
-            "Reimagine the feeling of classic shorts. With our cotton shorts, everyday essentials no longer have to be ordinary.",
-          handle: "shorts",
-          weight: 400,
-          status: ProductStatus.PUBLISHED,
-          shipping_profile_id: shippingProfile.id,
-          images: [
-            {
-              url: "https://medusa-public-images.s3.eu-west-1.amazonaws.com/shorts-vintage-front.png",
-            },
-            {
-              url: "https://medusa-public-images.s3.eu-west-1.amazonaws.com/shorts-vintage-back.png",
-            },
-          ],
-          options: [
-            {
-              title: "Size",
-              values: ["S", "M", "L", "XL"],
-            },
-          ],
-          variants: [
-            {
-              title: "S",
-              sku: "SHORTS-S",
-              options: {
-                Size: "S",
-              },
-              prices: [
-                {
-                  amount: 10,
-                  currency_code: "eur",
-                },
-                {
-                  amount: 15,
-                  currency_code: "usd",
-                },
-              ],
-            },
-            {
-              title: "M",
-              sku: "SHORTS-M",
-              options: {
-                Size: "M",
-              },
-              prices: [
-                {
-                  amount: 10,
-                  currency_code: "eur",
-                },
-                {
-                  amount: 15,
-                  currency_code: "usd",
-                },
-              ],
-            },
-            {
-              title: "L",
-              sku: "SHORTS-L",
-              options: {
-                Size: "L",
-              },
-              prices: [
-                {
-                  amount: 10,
-                  currency_code: "eur",
-                },
-                {
-                  amount: 15,
-                  currency_code: "usd",
-                },
-              ],
-            },
-            {
-              title: "XL",
-              sku: "SHORTS-XL",
-              options: {
-                Size: "XL",
-              },
-              prices: [
-                {
-                  amount: 10,
-                  currency_code: "eur",
-                },
-                {
-                  amount: 15,
-                  currency_code: "usd",
-                },
-              ],
-            },
-          ],
-          sales_channels: [
-            {
-              id: defaultSalesChannel[0].id,
-            },
-          ],
-        },
+            ],
+            sales_channels: [{ id: latamSalesChannel.id }, { id: northAmericaSalesChannel.id }, { id: europeSalesChannel.id }],
+          },
       ],
     },
-  });
-  logger.info("Finished seeding product data.");
+  })
+  logger.info("Productos creados exitosamente.")
 
-  logger.info("Seeding inventory levels.");
-
+  // --- 9. CREACIÓN DE NIVELES DE INVENTARIO ---
+  logger.info("Seeding inventory levels.")
   const { data: inventoryItems } = await query.graph({
     entity: "inventory_item",
     fields: ["id"],
-  });
+  })
 
-  const inventoryLevels: CreateInventoryLevelInput[] = [];
-  for (const inventoryItem of inventoryItems) {
-    const inventoryLevel = {
-      location_id: stockLocation.id,
-      stocked_quantity: 1000000,
-      inventory_item_id: inventoryItem.id,
-    };
-    inventoryLevels.push(inventoryLevel);
-  }
+  const inventoryLevels: CreateInventoryLevelInput[] = inventoryItems.map(
+    (item) => ({
+      location_id: argentinaStockLocation.id,
+      stocked_quantity: 100,
+      inventory_item_id: item.id,
+    })
+  )
 
   await createInventoryLevelsWorkflow(container).run({
-    input: {
-      inventory_levels: inventoryLevels,
-    },
-  });
-
-  logger.info("Finished seeding inventory levels data.");
+    input: { inventory_levels: inventoryLevels },
+  })
+  logger.info("Niveles de inventario creados.")
 }
